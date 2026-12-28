@@ -64,7 +64,7 @@ cp .env.example .env.local  # Set NEXT_PUBLIC_API_URL to your backend URL
 npm run dev
 ```
 
-Open codesense-azure.vercel.app in your browser.
+Open https://codesense-azure.vercel.app/  in your browser.
 
 ## 👩‍💻 Developer
 
