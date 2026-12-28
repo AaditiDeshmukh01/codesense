@@ -1,7 +1,7 @@
 import os
 import time
 from collections import deque
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from google.genai import errors
@@ -18,7 +18,8 @@ DEMOS = {
     "https://github.com/pallets/itsdangerous",
     "https://github.com/pallets/markupsafe",
 }
-recent = deque()
+everyone = deque()
+visitors = {}
 
 app = FastAPI(title="CodeSense API")
 app.add_middleware(CORSMiddleware, allow_origins=ORIGINS,
@@ -41,13 +42,27 @@ def check_repo(url):
         raise HTTPException(403, "This public demo supports only the demo repositories.")
     return repo
 
-def check_limit():
+def drop_old(times, now):
+    while times and now - times[0] > 60:
+        times.popleft()
+
+def check_limit(request):
     now = time.time()
-    while recent and now - recent[0] > 60:
-        recent.popleft()
-    if len(recent) >= 10:
-        raise HTTPException(429, "Too many questions right now. Try again in a minute.")
-    recent.append(now)
+    forwarded = request.headers.get("x-forwarded-for", "")
+    ip = forwarded.split(",")[0].strip() or request.client.host
+    drop_old(everyone, now)
+    for key in list(visitors):
+        drop_old(visitors[key], now)
+        if not visitors[key]:
+            del visitors[key]
+    mine = visitors.get(ip, deque())
+    if len(mine) >= 5:
+        raise HTTPException(429, "You've asked 5 questions. Try again in a minute.")
+    if len(everyone) >= 20:
+        raise HTTPException(429, "The demo is busy. Try again in a minute.")
+    mine.append(now)
+    everyone.append(now)
+    visitors[ip] = mine
 
 @app.get("/health")
 def health():
@@ -67,7 +82,7 @@ def index(request: RepoRequest):
     return {"repo": repo, "stored": save_chunks(repo, chunks)}
 
 @app.post("/ask")
-def ask(request: AskRequest):
-    repo = check_repo(request.url)
-    check_limit()
-    return answer(repo, request.question)
+def ask(body: AskRequest, request: Request):
+    repo = check_repo(body.url)
+    check_limit(request)
+    return answer(repo, body.question)
